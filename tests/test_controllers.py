@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 from unittest.mock import ANY
 
 import httpx
@@ -190,6 +191,98 @@ def _dedicated_header(mode: str, key: str, username: str = "user-b") -> tuple[st
         return "Authorization", f"bEaReR  {key}"
     token = base64.b64encode(f"{username}:{key}".encode()).decode()
     return "Proxy-Authorization", f"bAsIc  {token}"
+
+
+@pytest.mark.parametrize("mode", ["neurwerk", "proxy"])
+def test_websocket_rechecks_personal_admission(client, mode, caplog):
+    grant = ["llm:invoke", "mcp:brave:invoke"]
+    state = client.app.state
+    expires = datetime.now(UTC) + timedelta(minutes=5)
+    with state.db_factory() as session:
+        key_id, value = ApiKey.create_key(session, "test", "user-a", grant, 1)
+        key = session.get(ApiKey, key_id)
+        key.expires_at = expires
+        session.commit()
+
+    url = f"/validate/{mode}"
+    headers = [_dedicated_header(mode, value), ("x-request-id", "admission-1")]
+    marker = ("x-neurwerk-ws-check", "1")
+    plain = client.get(url, headers=headers)
+    admission = client.get(url, headers=[*headers, marker])
+    assert admission.status_code == 200
+    assert admission.json() == plain.json()
+    context = admission.headers["x-agentgateway-auth-context"]
+    assert context == plain.headers["x-agentgateway-auth-context"]
+    for response in (
+        plain,
+        client.get(url, headers=[*headers, marker, marker]),
+        client.get(url, headers=[*headers, ("x-neurwerk-ws-check", "true")]),
+        client.post(url, headers=[*headers, marker]),
+        client.delete(url, headers=[*headers, marker]),
+    ):
+        assert "x-neurwerk-ws-proof" not in response.headers
+
+    proof = admission.headers["x-neurwerk-ws-proof"]
+    assert int(proof.split(".")[0]) == int(expires.timestamp())
+    assert proof not in context and proof not in admission.text
+    body = {
+        "request_id": "admission-1",
+        "principal_id": "user-a",
+        "credential_id": key_id,
+        "credential_kind": "personal",
+        "permissions": grant[::-1],
+        "proof": proof,
+    }
+    path = "/validate/websocket"
+    success = client.post(path, json=body)
+    assert (success.status_code, success.content) == (204, b"")
+    assert "x-agentgateway-auth-context" not in success.headers
+    caplog.clear()
+    for change in (
+        {"request_id": "admission-2"},
+        {"principal_id": "user-b"},
+        {"credential_id": str(uuid.uuid4())},
+        {"credential_kind": "managed"},
+        {"permissions": grant[:1]},
+        {"permissions": grant * 2},
+        {"proof": str(int(expires.timestamp()) + 1) + "." + proof.split(".")[1]},
+        {"proof": None},
+        {"extra": proof},
+    ):
+        response = client.post(path, json={**body, **change}, headers=headers)
+        assert 400 <= response.status_code < 500
+        assert all(item not in response.text for item in (proof, key_id, "user-a"))
+    raw = json.dumps(body)
+    for content, status in (
+        (raw[:-1], 400),
+        ('{"request_id":"other",' + raw[1:], 400),
+        (raw.ljust(65537), 413),
+    ):
+        result = client.post(path, content=content, headers={"content-type": "application/json"})
+        assert result.status_code == status
+        assert proof not in result.text
+    assert all(item not in caplog.text for item in (proof, key_id, value, "user-a"))
+
+    state.jwks_cache.available = False
+    assert client.post(path, json=body).status_code == 503
+    state.jwks_cache.available = True
+    original = state.kc_client.entitlements["user-a"]
+    state.kc_client.entitlements["user-a"] = PrincipalEntitlements(
+        frozenset(grant[:1]), frozenset()
+    )
+    assert client.post(path, json=body).status_code == 403
+    assert client.post(path, json={**body, "permissions": grant[:1]}).status_code == 403
+    state.kc_client.entitlements["user-a"] = original
+    with state.db_factory() as session:
+        key = session.get(ApiKey, key_id)
+        key.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+        assert client.post(path, json=body).status_code == 403
+        key.expires_at = expires
+        session.commit()
+        assert client.post(path, json=body).status_code == 204
+        assert ApiKey.revoke_key(session, key_id, "user-a")
+    assert client.post(path, json=body).status_code == 403
 
 
 class FakeKeycloakClient:

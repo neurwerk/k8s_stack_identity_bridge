@@ -4,23 +4,33 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import re
+import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from jose import JWTError, jwt
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, tuple_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from keycloak_api_key_bridge.config.database import ApiKey, ApiKeyLimitError, ApiKeyMetadata
+from keycloak_api_key_bridge.config.database import (
+    ApiKey,
+    ApiKeyLimitError,
+    ApiKeyMetadata,
+    utc_expiry,
+)
 from keycloak_api_key_bridge.config.settings import AuthInfo
+from keycloak_api_key_bridge.lib import websocket_proof
 from keycloak_api_key_bridge.lib.jwks import JWKSCache
 from keycloak_api_key_bridge.lib.keycloak import (
     KeycloakClient,
@@ -33,6 +43,7 @@ from keycloak_api_key_bridge.lib.managed_api_keys import (
     ManagedApiKeyValidator,
 )
 from keycloak_api_key_bridge.lib.permissions import is_valid_permission
+from keycloak_api_key_bridge.lib.websocket_proof import WebSocketCheck
 
 logger = logging.getLogger(__name__)
 
@@ -473,6 +484,23 @@ def _validation_response(
     try:
         key_value = _dedicated_api_key(request, mode)
         response = _validate_key(request, key_value, db, kc, managed_api_keys)
+        if request.method == "GET" and request.headers.getlist("x-neurwerk-ws-check") == ["1"]:
+            context = json.loads(response.headers["x-agentgateway-auth-context"])
+            expires_at = json.loads(bytes(response.body))["credential"]["expires_at"]
+            expiry = int(time.time()) + 3600
+            if expires_at is not None:
+                expiry = min(
+                    expiry, int(utc_expiry(datetime.fromisoformat(expires_at)).timestamp())
+                )
+            response.headers["x-neurwerk-ws-proof"] = websocket_proof.sign(
+                hashlib.sha256(key_value.encode()).digest(),
+                request_id,
+                context["principal_id"],
+                context["credential_kind"],
+                context["credential_id"],
+                context["permissions"],
+                expiry,
+            )
     except HTTPException as exc:
         code = {
             401: "authentication_failed",
@@ -496,6 +524,88 @@ def _validation_response(
     return response
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate field")
+    return fields
+
+
+async def _websocket_check(request: Request) -> WebSocketCheck:
+    """Bound the stream and keep submitted values out of framework validation errors."""
+    types = request.headers.getlist("content-type")
+    if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Expected JSON")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 65536:
+            raise HTTPException(status_code=413, detail="Request too large")
+        body.extend(chunk)
+    try:
+        fields = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_fields)
+        if not isinstance(fields, dict):
+            raise ValueError
+        return WebSocketCheck(**fields)
+    except (ValueError, RecursionError):
+        raise HTTPException(status_code=400, detail="Invalid check") from None
+
+
+@router.post("/validate/websocket", status_code=204)
+def validate_websocket(
+    request: Request,
+    check: Annotated[WebSocketCheck, Depends(_websocket_check)],
+    db: Session = Depends(get_db),
+    kc: KeycloakClient | None = Depends(get_kc_client),
+    managed_api_keys: ManagedApiKeyValidator = Depends(get_managed_api_keys),
+) -> Response:
+    """Confirm an existing admission without accepting credentials or renewing it."""
+    denied = Response(status_code=403)
+    if check.expiry <= time.time():
+        return denied
+    try:
+        cache = _available_cache(request)
+        if check.credential_kind == "personal":
+            key = db.get(ApiKey, check.credential_id)
+            if key is None or not key.is_active() or not check.matches(key.key_hash):
+                return denied
+            principal_id, grant = key.user_id, key.permissions
+        else:
+            managed = managed_api_keys.match_verifier(check.matches)
+            if managed is None or managed.context_credential_id != check.credential_id:
+                return denied
+            principal_id = _managed_principal(managed, kc, cache)
+            grant = managed.permissions
+        if principal_id != check.principal_id:
+            return denied
+        _, permissions = _key_access(kc, cache, principal_id, grant)
+    except HTTPException as exc:
+        return Response(status_code=exc.status_code)
+    except (SQLAlchemyError, ManagedApiKeyConfigurationError, ValueError, RecursionError):
+        return Response(status_code=503)
+    if permissions != check.permissions or check.expiry <= time.time():
+        return denied
+    return Response(status_code=204)
+
+
+def _available_cache(request: Request) -> JWKSCache:
+    cache = request.app.state.jwks_cache
+    if not request.app.state.keycloak_configured or cache is None or not cache.is_available():
+        raise HTTPException(status_code=503, detail="Keycloak authorization unavailable")
+    return cache
+
+
+def _key_access(
+    kc: KeycloakClient | None, cache: JWKSCache, principal_id: str, grant: Sequence[str]
+) -> tuple[PrincipalEntitlements, list[str]]:
+    entitlements = _entitlements_or_error(kc, principal_id, missing_status=401, jwks_cache=cache)
+    permissions = sorted(
+        permission
+        for permission in set(grant).intersection(entitlements.permissions)
+        if is_valid_permission(permission)
+    )
+    return entitlements, permissions
+
+
 def _validate_key(
     request: Request,
     key_value: str | None,
@@ -503,9 +613,7 @@ def _validate_key(
     kc: KeycloakClient | None,
     managed_api_keys: ManagedApiKeyValidator,
 ) -> JSONResponse:
-    cache = request.app.state.jwks_cache
-    if not request.app.state.keycloak_configured or cache is None or not cache.is_available():
-        raise HTTPException(status_code=503, detail="Keycloak authorization unavailable")
+    cache = _available_cache(request)
     if not key_value:
         raise HTTPException(status_code=401, detail="An API key must be passed as a header")
     try:
@@ -522,17 +630,7 @@ def _validate_key(
     if key is None:
         logger.warning("Validation failed for unknown credential")
         raise HTTPException(status_code=401, detail="Invalid or expired key")
-    entitlements = _entitlements_or_error(
-        kc,
-        key["user_id"],
-        missing_status=401,
-        jwks_cache=cache,
-    )
-    permissions = sorted(
-        permission
-        for permission in set(key["permissions"]).intersection(entitlements.permissions)
-        if is_valid_permission(permission)
-    )
+    entitlements, permissions = _key_access(kc, cache, key["user_id"], key["permissions"])
     return _decision_response(
         credential_id=key["id"],
         credential_kind="user_api_key",
@@ -590,10 +688,9 @@ def _dedicated_api_key(request: Request, mode: Literal["neurwerk", "proxy"]) -> 
     return key_value
 
 
-def _managed_key_response(
+def _managed_principal(
     managed_key: ManagedApiKey, kc: KeycloakClient | None, jwks_cache: JWKSCache
-) -> JSONResponse:
-    """Resolve a managed descriptor's machine principal and current permissions."""
+) -> str:
     if kc is None:
         raise HTTPException(status_code=503, detail="Keycloak authorization unavailable")
     try:
@@ -604,17 +701,14 @@ def _managed_key_response(
         raise HTTPException(status_code=503, detail="Keycloak authorization unavailable") from exc
     if principal_id is None:
         raise HTTPException(status_code=401, detail="Managed credential principal unavailable")
-    entitlements = _entitlements_or_error(
-        kc,
-        principal_id,
-        missing_status=401,
-        jwks_cache=jwks_cache,
-    )
-    permissions = sorted(
-        permission
-        for permission in set(managed_key.permissions).intersection(entitlements.permissions)
-        if is_valid_permission(permission)
-    )
+    return principal_id
+
+
+def _managed_key_response(
+    managed_key: ManagedApiKey, kc: KeycloakClient | None, jwks_cache: JWKSCache
+) -> JSONResponse:
+    principal_id = _managed_principal(managed_key, kc, jwks_cache)
+    entitlements, permissions = _key_access(kc, jwks_cache, principal_id, managed_key.permissions)
     return _decision_response(
         credential_id=managed_key.key_id,
         credential_kind="managed_api_key",

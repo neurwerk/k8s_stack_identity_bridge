@@ -7,6 +7,7 @@ import hmac
 import json
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,11 @@ class ManagedApiKeyValidator:
 
     def match(self, key_value: str) -> ManagedApiKey | None:
         """Return a matching descriptor after reloading configured slot files."""
+        candidate = hashlib.sha256(key_value.encode()).hexdigest()
+        return self.match_verifier(lambda verifier: hmac.compare_digest(candidate, verifier))
+
+    def match_verifier(self, matches: Callable[[str], bool]) -> ManagedApiKey | None:
+        """Check all active slots for duplicates before selecting a matching verifier."""
         verifiers = [
             verifier
             for slot, grant_file, verifier_file in self._files
@@ -67,9 +73,8 @@ class ManagedApiKeyValidator:
         ]
         if len({verifier.verifier for verifier in verifiers}) != len(verifiers):
             raise ManagedApiKeyConfigurationError("duplicate active managed verifiers")
-        candidate = hashlib.sha256(key_value.encode()).hexdigest()
         for verifier in verifiers:
-            if hmac.compare_digest(candidate, verifier.verifier):
+            if matches(verifier.verifier):
                 return verifier.key
         return None
 
