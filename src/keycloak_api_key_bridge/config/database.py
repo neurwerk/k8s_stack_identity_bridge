@@ -178,16 +178,15 @@ class ApiKey(Base):
     def get_key(cls, session: Session, key_value: str) -> ApiKeyMetadata | None:
         """Look up a key value and return its info dict if valid."""
         key = session.query(cls).filter(cls.key_hash == _hash_key(key_value)).one_or_none()
-        if key is None or key.revoked:
-            return None
-        if key.expires_at is not None:
-            now = datetime.now(UTC)
-            expires = key.expires_at
-            if expires.tzinfo is None:
-                expires = expires.replace(tzinfo=UTC)
-            if now >= expires:
-                return None
-        return _key_to_dict(key)
+        return _key_to_dict(key) if key is not None and key.is_active() else None
+
+    def is_active(self) -> bool:
+        return not self.revoked and datetime.now(UTC) < utc_expiry(self.expires_at)
+
+
+def utc_expiry(expires: datetime) -> datetime:
+    """SQLite test sessions return naive UTC timestamps."""
+    return expires.replace(tzinfo=UTC) if expires.tzinfo is None else expires.astimezone(UTC)
 
 
 def _key_to_dict(key: ApiKey) -> ApiKeyMetadata:

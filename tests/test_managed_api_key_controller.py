@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import time
 import uuid
 from collections.abc import Generator
 from pathlib import Path
@@ -159,6 +160,61 @@ def test_usage_names_follow_gateway_identity_owner_and_current_descriptor(tmp_pa
             },
         )
         assert response.json() == [{**new_reference, "name": "replacement-key"}]
+
+
+def test_websocket_proof_tracks_exact_managed_slot_during_overlap(tmp_path, monkeypatch):
+    grant = tmp_path / "grant.json"
+    write_grant(grant)
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.write_text(hashlib.sha256(b"old").hexdigest())
+    new.write_text("")
+    app = create_app(
+        database_url="sqlite://",
+        settings=Settings(
+            managed_registrations=[
+                ManagedRegistration(grant_file=str(grant), verifier_file=str(path))
+                for path in (old, new)
+            ]
+        ),
+    )
+    app.state.auth_info = AuthInfo("", "", "", "")
+    app.state.kc_client = FakeKeycloakClient()
+    app.state.keycloak_configured = True
+    app.state.jwks_cache = AvailableJWKSCache()
+    path = "/validate/websocket"
+    with TestClient(app) as client:
+
+        def admit(value):
+            decision = client.get(
+                "/validate/neurwerk",
+                headers={"Authorization": f"Bearer {value}", "x-neurwerk-ws-check": "1"},
+            )
+            context = json.loads(decision.headers["x-agentgateway-auth-context"])
+            return {
+                "request_id": decision.headers["x-request-id"],
+                "proof": decision.headers["x-neurwerk-ws-proof"],
+                **{
+                    k: context[k]
+                    for k in ("credential_id", "credential_kind", "principal_id", "permissions")
+                },
+            }
+
+        before = int(time.time())
+        first = admit("old")
+        expiry = int(first["proof"].partition(".")[0])
+        assert before + 3600 <= expiry <= int(time.time()) + 3600
+        new.write_text(old.read_text())
+        assert client.post(path, json=first).status_code == 503
+        new.write_text(hashlib.sha256(b"new").hexdigest())
+        second = admit("new")
+        assert first["credential_id"] == second["credential_id"]
+        assert client.post(path, json=first).status_code == 204
+        assert client.post(path, json=second).status_code == 204
+        old.write_text("")
+        assert client.post(path, json=first).status_code == 403
+        assert client.post(path, json=second).status_code == 204
+        monkeypatch.setattr(time, "time", lambda: int(second["proof"].partition(".")[0]))
+        assert client.post(path, json=second).status_code == 403
 
 
 def test_managed_key_uses_its_dedicated_machine_principal(tmp_path: Path) -> None:
