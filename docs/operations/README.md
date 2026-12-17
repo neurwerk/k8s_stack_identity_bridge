@@ -4,7 +4,7 @@
 
 The [Base bridge deployment](https://github.com/neurwerk/k8s_stack_base/blob/main/charts/keycloak-api-key-bridge/templates/deployment.yaml) supplies database and OIDC credentials through Secrets, runs the database initialization command before the service, and configures `/live` and `/health` probes. Its [values](https://github.com/neurwerk/k8s_stack_base/blob/main/charts/keycloak-api-key-bridge/values.yaml) own the image pin and deployment settings. Selected add-ons supply managed-key grant ConfigMaps and verifier Secrets through `authKeycloakApiKeyBridge.managedRegistrations`; Base registers none by default.
 
-Use the selected platform revision for deployment decisions. Credential preparation belongs to the shared [OpenBao procedure](https://github.com/neurwerk/docs/blob/main/dev/operations/openbao.md), and adoption and recovery approval belong to the shared [upgrade procedure](https://github.com/neurwerk/docs/blob/main/dev/operations/upgrades.md).
+Use the selected platform revision for deployment decisions. Credential preparation belongs to the shared [OpenBao procedure](https://github.com/neurwerk/docs_dev/blob/main/operations/openbao.md), and adoption and recovery approval belong to the shared [upgrade procedure](https://github.com/neurwerk/docs_dev/blob/main/operations/upgrades.md).
 
 ## Keycloak prerequisites
 
