@@ -14,14 +14,19 @@ Keycloak API Key Bridge issues and validates API keys using Keycloak permissions
 | [API Key Bridge](https://github.com/neurwerk/k8s_stack_keycloak_api_key_bridge) | Issues and validates API keys using Keycloak permissions. **(this repository)** |
 | [Keycloak Theme](https://github.com/neurwerk/k8s_stack_keycloak_theme) | Keycloak login and email themes. |
 
+Neurwerk also maintains forks of [Docling Jobkit](https://github.com/neurwerk/external_docling-jobkit) and [LibreRegistration](https://github.com/neurwerk/external_libreregistration).
+
 ## Add-ons
 
 Optional products are packaged separately from Base. See each repository's documentation and release manifest for availability and prerequisites.
 
 | Repository | Purpose |
 | --- | --- |
+| [Dependency-Track](https://github.com/neurwerk/k8s_stack_addon_dependency_track) | Software inventory and dependency vulnerability tracking. |
 | [Dify](https://github.com/neurwerk/k8s_stack_addon_dify) | Dify deployment and API/web customizations. |
+| [Forgejo](https://github.com/neurwerk/k8s_stack_addon_forgejo) | Forgejo deployment and platform integration. |
 | [LibreChat](https://github.com/neurwerk/k8s_stack_addon_librechat) | LibreChat deployment and platform integration. |
+| [Neurwerk Record](https://github.com/neurwerk/k8s_stack_addon_recorder) | Desktop recording, playback, and transcription. |
 | [Open WebUI](https://github.com/neurwerk/k8s_stack_addon_open_webui) | Open WebUI deployment and platform integration. |
 | [Pipecat](https://github.com/neurwerk/k8s_stack_addon_pipecat) | Self-hosted voice bots and browser UI with platform identity and AI gateway integration. |
 
@@ -33,7 +38,7 @@ Optional products are packaged separately from Base. See each repository's docum
 
 ## Documentation
 
-See [Repository documentation](docs/README.md).
+See [Repository documentation](docs/README.md) and [Shared developer documentation](https://github.com/neurwerk/docs_dev).
 
 ## Contributing and support
 
