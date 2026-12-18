@@ -9,9 +9,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from identity_bridge.config.settings import AuthInfo, ManagedRegistration
-from identity_bridge.lib.keycloak import KeycloakClient
-from identity_bridge.lib.managed_api_keys import (
+from keycloak_api_key_bridge.config.settings import AuthInfo, ManagedRegistration
+from keycloak_api_key_bridge.lib.keycloak import KeycloakClient
+from keycloak_api_key_bridge.lib.managed_api_keys import (
     ManagedApiKeyConfigurationError,
     ManagedApiKeyValidator,
 )
@@ -151,7 +151,7 @@ def test_keycloak_client_caches_current_entitlements(monkeypatch: pytest.MonkeyP
     calls: list[str] = []
     now = 100.0
     user = {"enabled": True, "email": "owner@example.com"}
-    monkeypatch.setattr("identity_bridge.lib.keycloak.time.monotonic", lambda: now)
+    monkeypatch.setattr("keycloak_api_key_bridge.lib.keycloak.time.monotonic", lambda: now)
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(str(request.url))

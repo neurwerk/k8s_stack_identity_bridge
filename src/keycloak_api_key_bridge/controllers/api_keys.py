@@ -23,28 +23,27 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from identity_bridge.config.database import (
+from keycloak_api_key_bridge.config.database import (
     ApiKey,
     ApiKeyLimitError,
     ApiKeyMetadata,
     utc_expiry,
 )
-from identity_bridge.config.settings import AuthInfo
-from identity_bridge.lib import websocket_proof
-from identity_bridge.lib.identity import gateway_context
-from identity_bridge.lib.jwks import JWKSCache
-from identity_bridge.lib.keycloak import (
+from keycloak_api_key_bridge.config.settings import AuthInfo
+from keycloak_api_key_bridge.lib import websocket_proof
+from keycloak_api_key_bridge.lib.jwks import JWKSCache
+from keycloak_api_key_bridge.lib.keycloak import (
     KeycloakClient,
     KeycloakUnavailableError,
     PrincipalEntitlements,
 )
-from identity_bridge.lib.managed_api_keys import (
+from keycloak_api_key_bridge.lib.managed_api_keys import (
     ManagedApiKey,
     ManagedApiKeyConfigurationError,
     ManagedApiKeyValidator,
 )
-from identity_bridge.lib.permissions import is_valid_permission
-from identity_bridge.lib.websocket_proof import WebSocketCheck
+from keycloak_api_key_bridge.lib.permissions import is_valid_permission
+from keycloak_api_key_bridge.lib.websocket_proof import WebSocketCheck
 
 logger = logging.getLogger(__name__)
 
@@ -738,14 +737,22 @@ def _decision_response(
     account_email: str | None,
 ) -> JSONResponse:
     """Return the stable decision body and bounded trusted gateway projection."""
-    auth_context = gateway_context(
-        principal_id=principal_id,
-        account_email=account_email,
-        permissions=permissions,
-        groups=groups,
-        credential_id=context_credential_id or credential_id,
-        credential_kind="personal" if credential_kind == "user_api_key" else "managed",
+    auth_context = json.dumps(
+        {
+            "contract_version": 1,
+            "principal_id": principal_id,
+            "account_email": account_email,
+            "permissions": permissions,
+            "groups": groups,
+            "credential_id": context_credential_id or credential_id,
+            "credential_kind": "personal" if credential_kind == "user_api_key" else "managed",
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
     )
+    # ASCII serialization makes character count equal the header value's byte size.
+    if len(auth_context) > 64 * 1024:
+        raise HTTPException(status_code=503, detail="Authorization context unavailable")
     return JSONResponse(
         {
             "contract_version": 1,

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from identity_bridge.lib.keycloak import KeycloakUnavailableError
+from keycloak_api_key_bridge.lib.keycloak import KeycloakUnavailableError
 
 router = APIRouter()
 

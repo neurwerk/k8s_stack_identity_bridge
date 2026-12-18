@@ -14,8 +14,8 @@ RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.12.12-slim@sha256:f3fa41d74a768c2fce8016b98c191ae8c1bacd8f1152870a3f9f87d350920b7c
 
-LABEL org.opencontainers.image.source="https://github.com/neurwerk/k8s_stack_identity_bridge"
-LABEL org.opencontainers.image.description="Identity Bridge for AgentGateway"
+LABEL org.opencontainers.image.source="https://github.com/neurwerk/k8s_stack_keycloak_api_key_bridge"
+LABEL org.opencontainers.image.description="API key management with Keycloak authorization"
 LABEL org.opencontainers.image.licenses="MIT"
 
 ENV PATH=/app/.venv/bin:$PATH \
@@ -30,4 +30,4 @@ COPY --from=builder /app/.venv /app/.venv
 
 USER appuser
 EXPOSE 8000
-CMD ["identity-bridge"]
+CMD ["keycloak-api-key-bridge"]
