@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import make_url
 
-from keycloak_api_key_bridge.config import database
-from keycloak_api_key_bridge.config.database import (
+from identity_bridge.config import database
+from identity_bridge.config.database import (
     ApiKey,
     ApiKeyLimitError,
     DatabaseSchemaError,
@@ -176,14 +176,14 @@ def test_production_rejects_sqlite() -> None:
 
 
 def test_missing_postgres_credentials_fail_before_connection() -> None:
-    from keycloak_api_key_bridge.config.settings import Settings
+    from identity_bridge.config.settings import Settings
 
     with pytest.raises(ValueError, match="host, database, user and password"):
         Settings(postgres_host="", postgres_password="").postgres_url()
 
 
 def test_postgres_password_is_encoded_by_driver_not_string_interpolation() -> None:
-    from keycloak_api_key_bridge.config.settings import Settings
+    from identity_bridge.config.settings import Settings
 
     url = Settings(postgres_host="localhost", postgres_password="p@ss:/?#").postgres_url()
     assert url.password == "p@ss:/?#"

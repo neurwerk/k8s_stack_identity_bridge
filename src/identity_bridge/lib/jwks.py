@@ -7,7 +7,7 @@ import threading
 from collections.abc import Mapping
 from typing import cast
 
-from keycloak_api_key_bridge.lib.keycloak import KeycloakClient
+from identity_bridge.lib.keycloak import KeycloakClient
 
 logger = logging.getLogger(__name__)
 

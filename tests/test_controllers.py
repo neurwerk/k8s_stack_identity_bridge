@@ -15,15 +15,15 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from jose import jwt
 
-from keycloak_api_key_bridge.config.database import ApiKey
-from keycloak_api_key_bridge.config.settings import AuthInfo, Settings
-from keycloak_api_key_bridge.controllers.api_keys import CurrentUser, get_current_user
-from keycloak_api_key_bridge.lib.keycloak import (
+from identity_bridge.config.database import ApiKey
+from identity_bridge.config.settings import AuthInfo, Settings
+from identity_bridge.controllers.api_keys import CurrentUser, get_current_user
+from identity_bridge.lib.keycloak import (
     KeycloakClient,
     KeycloakUnavailableError,
     PrincipalEntitlements,
 )
-from keycloak_api_key_bridge.main import create_app
+from identity_bridge.main import create_app
 
 _KEYCLOAK_URL = "https://keycloak.example"
 _ISSUER = f"{_KEYCLOAK_URL}/realms/test"
@@ -183,6 +183,11 @@ def test_usage_metadata_bounds_batch_size(jwt_client, size, status):
     assert response.status_code == status
     if status == 200:
         assert response.json() == []
+
+
+def test_github_is_unreachable_on_management_listener(client: TestClient) -> None:
+    for method in ("GET", "POST"):
+        assert client.request(method, "/validate/github").status_code == 404
 
 
 def _dedicated_header(mode: str, key: str, username: str = "user-b") -> tuple[str, str]:
@@ -659,7 +664,11 @@ def test_user_key_validation_returns_grant_entitlement_intersection(client: Test
         ).encode("utf-8")
         assert response.headers["x-agentgateway-auth-context"] == json.dumps(
             {
-                "contract_version": body["contract_version"],
+                "contract_version": 2,
+                "identity_source": "neurwerk-api-key",
+                "identity_assurance": "authenticated",
+                "identity_mode": None,
+                "client_user_id": None,
                 "principal_id": body["principal"]["id"],
                 "account_email": body["account_email"],
                 "permissions": body["permissions"],
@@ -676,7 +685,11 @@ def test_user_key_validation_returns_grant_entitlement_intersection(client: Test
     overhead = len(
         json.dumps(
             {
-                "contract_version": 1,
+                "contract_version": 2,
+                "identity_source": "neurwerk-api-key",
+                "identity_assurance": "authenticated",
+                "identity_mode": None,
+                "client_user_id": None,
                 "principal_id": principal_prefix,
                 "account_email": None,
                 "permissions": ["llm:invoke"],
@@ -721,7 +734,11 @@ def test_user_key_validation_returns_grant_entitlement_intersection(client: Test
             assert len(header.encode("ascii")) == size
             assert all(32 <= ord(char) < 127 for char in header)
             assert json.loads(header) == {
-                "contract_version": 1,
+                "contract_version": 2,
+                "identity_source": "neurwerk-api-key",
+                "identity_assurance": "authenticated",
+                "identity_mode": None,
+                "client_user_id": None,
                 "principal_id": principal_id,
                 "account_email": None,
                 "permissions": response.json()["permissions"],
@@ -1007,9 +1024,7 @@ def test_proxy_validation_bounds_encoded_input_before_decoding(
     def unexpected_decode(*args: object, **kwargs: object) -> bytes:
         raise AssertionError("Oversized authentication input reached base64 decoding")
 
-    monkeypatch.setattr(
-        "keycloak_api_key_bridge.controllers.api_keys.base64.b64decode", unexpected_decode
-    )
+    monkeypatch.setattr("identity_bridge.controllers.api_keys.base64.b64decode", unexpected_decode)
     oversized = value + "AAAA"
     response = client.get("/validate/proxy", headers={header: oversized})
     assert response.status_code == 401

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass
 
 import httpx
 
-from keycloak_api_key_bridge.config.settings import AuthInfo
-from keycloak_api_key_bridge.lib.permissions import is_valid_permission
+from identity_bridge.config.settings import AuthInfo
+from identity_bridge.lib.permissions import is_valid_permission
 
 
 class KeycloakUnavailableError(RuntimeError):
@@ -142,6 +143,48 @@ class KeycloakClient:
             raise KeycloakUnavailableError("could not read Keycloak service account") from exc
         user_id = data.get("id") if isinstance(data, dict) else None
         return user_id if isinstance(user_id, str) and user_id else None
+
+    def github_link(self, account: int) -> str | None:
+        """Require one enabled user and confirm the exact link, even on a cache hit."""
+        try:
+            response = self._client.get(
+                f"{self._base}/users",
+                params={
+                    "idpAlias": "github",
+                    "idpUserId": str(account),
+                    "max": 2,
+                    "briefRepresentation": "true",
+                },
+                headers=self._headers(),
+            )
+            response.raise_for_status()
+            users = response.json()
+            if not isinstance(users, list):
+                raise KeycloakUnavailableError("Invalid linked account response")
+            if (
+                len(users) != 1
+                or not isinstance(users[0], dict)
+                or users[0].get("enabled") is not True
+            ):
+                return None
+            principal = users[0].get("id")
+            if (
+                not isinstance(principal, str)
+                or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,254}", principal)
+                or principal.startswith("gh:")
+            ):
+                return None
+            response = self._client.get(
+                f"{self._base}/users/{principal}/federated-identity", headers=self._headers()
+            )
+            response.raise_for_status()
+            links = response.json()
+            if not isinstance(links, list) or not all(isinstance(link, dict) for link in links):
+                raise KeycloakUnavailableError("Invalid identity link response")
+            ids = [link.get("userId") for link in links if link.get("identityProvider") == "github"]
+            return principal if ids == [str(account)] else None
+        except (httpx.HTTPError, ValueError, RecursionError):
+            raise KeycloakUnavailableError("Could not verify GitHub link") from None
 
     def _fetch_principal_entitlements(self, principal_id: str) -> PrincipalEntitlements | None:
         user = self._get_user(principal_id)

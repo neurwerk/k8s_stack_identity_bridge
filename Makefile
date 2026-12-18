@@ -23,4 +23,4 @@ check-package:
 test: check-test
 
 build:
-	docker build -t keycloak-api-key-bridge:local .
+	docker build -t identity-bridge:local .

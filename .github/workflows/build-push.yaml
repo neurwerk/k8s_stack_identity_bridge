@@ -64,7 +64,7 @@ jobs:
       - name: Inspect versioned image
         id: image
         env:
-          IMAGE_REPOSITORY: ghcr.io/neurwerk/k8s-stack-keycloak-api-key-bridge
+          IMAGE_REPOSITORY: ghcr.io/neurwerk/k8s-stack-identity-bridge
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           version="${RELEASE_TAG#v}"
@@ -110,7 +110,7 @@ jobs:
         if: steps.image.outputs.exists == 'false'
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
-          images: ghcr.io/neurwerk/k8s-stack-keycloak-api-key-bridge
+          images: ghcr.io/neurwerk/k8s-stack-identity-bridge
           flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
@@ -197,21 +197,21 @@ jobs:
             -f tag_name="$RELEASE_TAG" --jq .body > "$RUNNER_TEMP/generated-notes.md"
           {
             printf '## Published Image\n\n'
-            printf -- '- `ghcr.io/neurwerk/k8s-stack-keycloak-api-key-bridge:%s@%s`\n\n' \
+            printf -- '- `ghcr.io/neurwerk/k8s-stack-identity-bridge:%s@%s`\n\n' \
               "$version" "$IMAGE_DIGEST"
             cat "$RUNNER_TEMP/generated-notes.md"
           } > "$RUNNER_TEMP/release-notes.md"
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Keycloak API Key Bridge $RELEASE_TAG" \
+              --title "Identity Bridge $RELEASE_TAG" \
               --notes-file "$RUNNER_TEMP/release-notes.md"
             exit 0
           fi
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
-            --title "Keycloak API Key Bridge $RELEASE_TAG" \
+            --title "Identity Bridge $RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
 
   required_ci:

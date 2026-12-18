@@ -11,8 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from keycloak_api_key_bridge.config.settings import ManagedRegistration
-from keycloak_api_key_bridge.lib.permissions import is_valid_permission
+from identity_bridge.config.settings import ManagedRegistration
+from identity_bridge.lib.permissions import is_valid_permission
 
 _VERIFIER_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
