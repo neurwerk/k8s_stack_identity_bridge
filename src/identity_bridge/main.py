@@ -1,6 +1,7 @@
-"""FastAPI application entry point for the Keycloak API Key bridge service."""
+"""FastAPI application entry point for the Identity Bridge service."""
 
 import logging
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.metadata import version as get_version
@@ -9,13 +10,13 @@ import uvicorn
 from fastapi import FastAPI
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from keycloak_api_key_bridge.config.database import create_engine_and_session_factory
-from keycloak_api_key_bridge.config.settings import Settings, build_auth_info
-from keycloak_api_key_bridge.controllers.api_keys import router as api_keys_router
-from keycloak_api_key_bridge.controllers.health import router as health_router
-from keycloak_api_key_bridge.lib.jwks import JWKSCache
-from keycloak_api_key_bridge.lib.keycloak import KeycloakClient
-from keycloak_api_key_bridge.lib.managed_api_keys import ManagedApiKeyValidator
+from identity_bridge.config.database import create_engine_and_session_factory
+from identity_bridge.config.settings import Settings, build_auth_info
+from identity_bridge.controllers.api_keys import router as api_keys_router
+from identity_bridge.controllers.health import router as health_router
+from identity_bridge.lib.jwks import JWKSCache
+from identity_bridge.lib.keycloak import KeycloakClient
+from identity_bridge.lib.managed_api_keys import ManagedApiKeyValidator
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +52,8 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
                 logger.info("Keycloak HTTP client closed")
 
     app = FastAPI(
-        title="Keycloak API Key Bridge",
-        version=get_version("keycloak-api-key-bridge"),
+        title="Identity Bridge",
+        version=get_version("identity-bridge"),
         docs_url=None,
         redoc_url=None,
         lifespan=_lifespan,
@@ -138,8 +139,15 @@ def create_app(database_url: str | None = None, settings: Settings | None = None
 def main() -> None:
     """CLI entry point — start the server with uvicorn."""
     settings = Settings()
+    if sys.argv[1:] == ["github"]:
+        from identity_bridge.controllers.github import run_github
+
+        run_github(settings)
+        return
+    if sys.argv[1:]:
+        raise SystemExit("usage: identity-bridge [github]")
     uvicorn.run(
-        "keycloak_api_key_bridge.main:create_app",
+        "identity_bridge.main:create_app",
         host=settings.host,
         port=settings.port,
         factory=True,

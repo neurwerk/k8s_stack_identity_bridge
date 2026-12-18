@@ -33,11 +33,11 @@ class ManagedRegistration(BaseModel):
 class Settings(BaseSettings):
     """Application settings loaded from environment variables.
 
-    Prefix: ``KEYCLOAK_API_KEY_BRIDGE_``.
+    Prefix: ``IDENTITY_BRIDGE_``.
     """
 
     model_config = SettingsConfigDict(
-        env_prefix="KEYCLOAK_API_KEY_BRIDGE_",
+        env_prefix="IDENTITY_BRIDGE_",
         env_nested_delimiter="__",
         case_sensitive=False,
     )
