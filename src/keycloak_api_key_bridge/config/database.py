@@ -332,6 +332,6 @@ def bootstrap_schema(database_url: URL) -> None:
 
 def bootstrap_main() -> None:
     """Initialize or verify the dedicated bridge-owned database."""
-    from identity_bridge.config.settings import Settings
+    from keycloak_api_key_bridge.config.settings import Settings
 
     bootstrap_schema(Settings().postgres_url())

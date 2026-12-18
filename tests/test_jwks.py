@@ -14,10 +14,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from jose import jwt
 
-from identity_bridge.config.settings import AuthInfo
-from identity_bridge.lib.jwks import Jwk, JWKSCache
-from identity_bridge.lib.keycloak import KeycloakClient, KeycloakUnavailableError
-from identity_bridge.main import create_app
+from keycloak_api_key_bridge.config.settings import AuthInfo
+from keycloak_api_key_bridge.lib.jwks import Jwk, JWKSCache
+from keycloak_api_key_bridge.lib.keycloak import KeycloakClient, KeycloakUnavailableError
+from keycloak_api_key_bridge.main import create_app
 
 
 def _base64url(value: int) -> str:

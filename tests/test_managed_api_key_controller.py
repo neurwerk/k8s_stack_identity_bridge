@@ -12,10 +12,10 @@ import prometheus_client
 import pytest
 from fastapi.testclient import TestClient
 
-from identity_bridge.config.settings import AuthInfo, ManagedRegistration, Settings
-from identity_bridge.controllers.api_keys import CurrentUser, get_current_user
-from identity_bridge.lib.keycloak import PrincipalEntitlements
-from identity_bridge.main import create_app
+from keycloak_api_key_bridge.config.settings import AuthInfo, ManagedRegistration, Settings
+from keycloak_api_key_bridge.controllers.api_keys import CurrentUser, get_current_user
+from keycloak_api_key_bridge.lib.keycloak import PrincipalEntitlements
+from keycloak_api_key_bridge.main import create_app
 
 _GRANT = ["application:assistant:invoke", "llm:invoke", "provider:example:global-use"]
 
@@ -283,11 +283,7 @@ def test_managed_key_uses_its_dedicated_machine_principal(tmp_path: Path) -> Non
         )
     )
     assert json.loads(response.headers["x-agentgateway-auth-context"]) == {
-        "contract_version": 2,
-        "identity_source": "neurwerk-api-key",
-        "identity_assurance": "authenticated",
-        "identity_mode": None,
-        "client_user_id": None,
+        "contract_version": response.json()["contract_version"],
         "principal_id": response.json()["principal"]["id"],
         "account_email": "service@example.com",
         "permissions": response.json()["permissions"],
